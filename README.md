@@ -11,6 +11,8 @@ Chaque matin, une notification arrive sur le téléphone. Un appui dessus ouvre 
 3. **GitHub Pages** sert le site : `https://lsalingue-maker.github.io/reveil-gamer/`
 4. Le script envoie une **notification ntfy** avec les titres du jour. Un appui sur la notification ouvre le journal ; deux boutons supplémentaires ouvrent l'édition datée et les archives.
 
+**Langue (réglage enregistré)** : les titres des articles restent dans leur langue d'origine (anglais compris) ; les résumés des sources anglaises sont traduits automatiquement en français (Google Traduction, avec MyMemory en secours). Les traductions sont mises en cache dans `data/translations_cache.json` pour ne pas être refaites. Réglage : `translate_summaries_to` dans `config.json` (`"fr"` ; mettre `""` pour désactiver la traduction).
+
 Si le téléphone est éteint au moment de l'envoi, la notification reste disponible et arrive à l'allumage.
 
 ## Installer la notification sur le téléphone (une seule fois)
@@ -34,13 +36,15 @@ Le sujet sert de mot de passe : ne le partagez pas. Il est visible dans `config.
 - **Dossiers du jour** : `data/dossiers.json` (textes courts qui tournent chaque jour).
 - **Heure de notification** : `notify_after` dans `config.json` (et les horaires `cron` dans `.github/workflows/journal.yml`).
 - **Sujet ntfy** : `ntfy_topic` dans `config.json`.
+- **Langue des résumés** : `translate_summaries_to` dans `config.json` (les titres ne sont jamais traduits).
 
 ## Structure
 
 ```
 config.json                  réglages + liste des flux
 data/dossiers.json           les dossiers du jour (rotation quotidienne)
-scripts/build_journal.py     générateur du journal + notification
+data/translations_cache.json cache des traductions (créé par le script)
+scripts/build_journal.py     générateur du journal + traduction + notification
 .github/workflows/journal.yml automatisation quotidienne
 docs/                        site publié (index.html, archives/, archive.html)
 ```
