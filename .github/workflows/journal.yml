@@ -1,0 +1,66 @@
+name: Journal du matin
+
+on:
+  schedule:
+    # 07h45 à Paris en heure d'été (UTC+2)
+    - cron: "45 5 * * *"
+    # 07h45 à Paris en heure d'hiver (UTC+1)
+    - cron: "45 6 * * *"
+  workflow_dispatch:
+    inputs:
+      force_notify:
+        description: "Envoyer la notification tout de suite (test manuel)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: journal-du-matin
+  cancel-in-progress: false
+
+jobs:
+  journal:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Construire le journal et notifier
+        env:
+          FORCE_NOTIFY: ${{ inputs.force_notify == true && '1' || '0' }}
+        run: python scripts/build_journal.py
+
+      - name: Enregistrer le journal dans le dépôt
+        run: |
+          git config user.name "reveil-gamer"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A docs
+          if git diff --cached --quiet; then
+            echo "Rien de nouveau à enregistrer."
+          else
+            git commit -m "Journal du $(TZ=Europe/Paris date +%F)"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Préparer GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Envoyer le site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - name: Publier sur GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

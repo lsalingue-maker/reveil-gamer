@@ -1,0 +1,45 @@
+{
+  "site_name": "Le Réveil Gamer",
+  "tagline": "Nintendo, jeux, tech et bons plans — le journal qui accompagne votre café",
+  "site_url": "https://lsalingue-maker.github.io/reveil-gamer",
+  "timezone": "Europe/Paris",
+  "ntfy_topic": "reveil-gamer-3f0f7b7522640e3c",
+  "notify_after": "07:40",
+  "launch_date": "2026-12-21",
+  "archive_limit": 90,
+  "feeds": [
+    {"name": "Puissance Nintendo", "short": "P-Nintendo", "url": "https://www.p-nintendo.com/rss", "category": "nintendo", "lang": "fr"},
+    {"name": "Nintendo Life", "short": "Nintendo Life", "url": "https://www.nintendolife.com/feeds/latest", "category": "nintendo", "lang": "en"},
+    {"name": "Nintendo Everything", "short": "Nintendo Everything", "url": "https://nintendoeverything.com/feed/", "category": "nintendo", "lang": "en"},
+    {"name": "Nintendo Wire", "short": "Nintendo Wire", "url": "https://www.nintendowire.com/feed/", "category": "nintendo", "lang": "en"},
+    {"name": "GoNintendo", "short": "GoNintendo", "url": "https://gonintendo.com/feeds/news.xml", "category": "nintendo", "lang": "en"},
+    {"name": "My Nintendo News", "short": "My Nintendo News", "url": "https://mynintendonews.com/feed/", "category": "nintendo", "lang": "en"},
+
+    {"name": "Gamekult", "short": "Gamekult", "url": "https://www.gamekult.com/feed.xml", "category": "jeux", "lang": "fr"},
+    {"name": "ActuGaming", "short": "ActuGaming", "url": "https://www.actugaming.net/feed/", "category": "jeux", "lang": "fr"},
+    {"name": "Jeuxvideo.com", "short": "Jeuxvideo.com", "url": "https://www.jeuxvideo.com/rss/rss.xml", "category": "jeux", "lang": "fr"},
+    {"name": "Eurogamer", "short": "Eurogamer", "url": "https://www.eurogamer.net/feed", "category": "jeux", "lang": "en"},
+    {"name": "Video Games Chronicle", "short": "VGC", "url": "https://www.videogameschronicle.com/feed/", "category": "jeux", "lang": "en"},
+    {"name": "Polygon", "short": "Polygon", "url": "https://www.polygon.com/rss/index.xml", "category": "jeux", "lang": "en"},
+    {"name": "The Verge", "short": "The Verge", "url": "https://www.theverge.com/rss/games/index.xml", "category": "jeux", "lang": "en"},
+    {"name": "IGN", "short": "IGN", "url": "https://feeds.ign.com/ign/games-all", "category": "jeux", "lang": "en"},
+    {"name": "GameSpot", "short": "GameSpot", "url": "https://www.gamespot.com/feeds/news/", "category": "jeux", "lang": "en"},
+    {"name": "PC Gamer", "short": "PC Gamer", "url": "https://www.pcgamer.com/rss/", "category": "jeux", "lang": "en"},
+    {"name": "Kotaku", "short": "Kotaku", "url": "https://kotaku.com/rss", "category": "jeux", "lang": "en"},
+    {"name": "Rock Paper Shotgun", "short": "RPS", "url": "https://www.rockpapershotgun.com/feed", "category": "jeux", "lang": "en"},
+
+    {"name": "Frandroid", "short": "Frandroid", "url": "https://www.frandroid.com/feed", "category": "tech", "lang": "fr", "filter": "tech"},
+    {"name": "Numerama", "short": "Numerama", "url": "https://www.numerama.com/feed/", "category": "tech", "lang": "fr", "filter": "tech"},
+    {"name": "Les Numériques", "short": "Les Numériques", "url": "https://www.lesnumeriques.com/rss.xml", "category": "tech", "lang": "fr", "filter": "tech"},
+    {"name": "Tom's Hardware (FR)", "short": "Tom's Hardware", "url": "https://www.tomshardware.fr/feed/", "category": "tech", "lang": "fr", "filter": "tech"},
+    {"name": "01net", "short": "01net", "url": "https://www.01net.com/feed/", "category": "tech", "lang": "fr", "filter": "tech"},
+
+    {"name": "Dealabs — Jeux vidéo", "short": "Dealabs", "url": "https://www.dealabs.com/rss/groupe/jeux-video", "category": "bonsplans", "lang": "fr"},
+    {"name": "Dealabs — Consoles", "short": "Dealabs", "url": "https://www.dealabs.com/rss/groupe/consoles", "category": "bonsplans", "lang": "fr"},
+    {"name": "ActuGaming — Bons plans", "short": "ActuGaming", "url": "https://www.actugaming.net/category/bons-plans/feed/", "category": "bonsplans", "lang": "fr"},
+    {"name": "Frandroid — Bons plans", "short": "Frandroid", "url": "https://www.frandroid.com/bons-plans/feed", "category": "bonsplans", "lang": "fr", "filter": "gaming_deal"},
+
+    {"name": "France Info — Monde", "short": "France Info", "url": "https://www.franceinfo.fr/monde.rss", "category": "monde", "lang": "fr"},
+    {"name": "Le Monde — International", "short": "Le Monde", "url": "https://www.lemonde.fr/international/rss_full.xml", "category": "monde", "lang": "fr"}
+  ]
+}
