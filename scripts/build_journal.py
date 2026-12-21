@@ -5,7 +5,8 @@
   1. lit les flux RSS/Atom listés dans config.json ;
   2. range les articles par rubrique (Nintendo, jeux, tech & consoles, bons plans, monde) ;
   3. écrit le journal du jour dans docs/ (index.html + archives/AAAA-MM-JJ.html + archive.html) ;
-  4. envoie la notification sur le téléphone via ntfy (sauf --no-notify).
+  4. traduit en français les résumés des sources anglaises (les titres restent tels quels) ;
+  5. envoie la notification sur le téléphone via ntfy (sauf --no-notify).
 
 Aucune dépendance externe : Python 3.9+ suffit (stdlib uniquement).
 """
@@ -14,12 +15,14 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
+import hashlib
 import html
 import json
 import os
 import re
 import sys
 import unicodedata
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
@@ -722,6 +725,110 @@ def pick_dossier(dossiers: list[dict], today: date) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Traduction des résumés (les titres restent dans leur langue d'origine)
+# ---------------------------------------------------------------------------
+
+TRANSLATION_CACHE_PATH = ROOT / "data" / "translations_cache.json"
+
+
+def load_translation_cache() -> dict:
+    try:
+        return json.loads(TRANSLATION_CACHE_PATH.read_text("utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def save_translation_cache(cache: dict) -> None:
+    entries = list(cache.items())
+    if len(entries) > 4000:
+        entries = entries[-4000:]
+    TRANSLATION_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    TRANSLATION_CACHE_PATH.write_text(json.dumps(dict(entries), ensure_ascii=False, indent=0) + "\n", "utf-8")
+
+
+def cache_key(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _http_json(url: str, timeout: int = 15):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", "ignore"))
+
+
+def _translate_google(text: str, target: str) -> str:
+    url = (
+        "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&dt=t&tl="
+        + urllib.parse.quote(target)
+        + "&q="
+        + urllib.parse.quote(text)
+    )
+    data = _http_json(url)
+    return "".join(seg[0] for seg in data[0] if seg and seg[0]).strip()
+
+
+def _translate_mymemory(text: str, target: str) -> str:
+    url = (
+        "https://api.mymemory.translated.net/get?langpair="
+        + urllib.parse.quote("en|" + target)
+        + "&q="
+        + urllib.parse.quote(text)
+    )
+    data = _http_json(url)
+    out = ((data.get("responseData") or {}).get("translatedText") or "").strip()
+    if "MYMEMORY WARNING" in out.upper():
+        return ""
+    return out
+
+
+def translate_text(text: str, target: str) -> str:
+    """Traduit un texte court vers `target` (fr). Renvoie "" si aucun service ne répond."""
+    for provider in (_translate_google, _translate_mymemory):
+        try:
+            out = provider(text, target)
+            if out:
+                return out
+        except Exception:  # noqa: BLE001
+            continue
+    return ""
+
+
+def translate_sections(sections: dict) -> tuple[int, int]:
+    """Traduit les résumés des articles qui ne sont pas déjà dans la langue cible.
+
+    Les titres ne sont jamais modifiés : ils restent dans leur langue d'origine.
+    Réglage : `translate_summaries_to` dans config.json ("" pour désactiver).
+    """
+    target = (CONFIG.get("translate_summaries_to") or "").strip().lower()
+    if not target:
+        return 0, 0
+    cache = load_translation_cache()
+    keys = ("secondary", "nintendo", "jeux", "tech", "bonsplans", "monde")
+    all_items = [sections["hero"]] + [it for key in keys for it in sections[key]]
+    todo = [it for it in all_items if it.get("summary") and it.get("lang") != target]
+    if not todo:
+        return 0, 0
+
+    def work(item: dict) -> tuple[dict, str]:
+        key = cache_key(item["summary"])
+        if key in cache:
+            return item, cache[key]
+        out = translate_text(item["summary"], target)
+        if out:
+            cache[key] = out
+        return item, out
+
+    done = 0
+    with cf.ThreadPoolExecutor(max_workers=4) as ex:
+        for item, translated in ex.map(work, todo):
+            if translated:
+                item["summary"] = translated
+                done += 1
+    save_translation_cache(cache)
+    return done, len(todo)
+
+
+# ---------------------------------------------------------------------------
 # Notification ntfy
 # ---------------------------------------------------------------------------
 
@@ -808,6 +915,10 @@ def main() -> int:
     if not sections:
         print("ERREUR : impossible de composer la une.", file=sys.stderr)
         return 1
+
+    nb_translated, nb_to_translate = translate_sections(sections)
+    if nb_to_translate:
+        print(f"Résumés traduits en français : {nb_translated}/{nb_to_translate}")
 
     dossiers = load_dossiers()
     dossier = pick_dossier(dossiers, today)
