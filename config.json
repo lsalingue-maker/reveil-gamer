@@ -6,6 +6,7 @@
   "ntfy_topic": "reveil-gamer-3f0f7b7522640e3c",
   "notify_after": "07:40",
   "translate_summaries_to": "fr",
+  "translate_titles_to": "fr",
   "launch_date": "2026-12-21",
   "archive_limit": 90,
   "feeds": [
