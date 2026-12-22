@@ -5,7 +5,7 @@
   1. lit les flux RSS/Atom listés dans config.json ;
   2. range les articles par rubrique (Nintendo, jeux, tech & consoles, bons plans, monde) ;
   3. écrit le journal du jour dans docs/ (index.html + archives/AAAA-MM-JJ.html + archive.html) ;
-  4. traduit en français les résumés des sources anglaises (les titres restent tels quels) ;
+  4. traduit en français les titres et résumés des sources anglaises ;
   5. envoie la notification sur le téléphone via ntfy (sauf --no-notify).
 
 Aucune dépendance externe : Python 3.9+ suffit (stdlib uniquement).
@@ -120,6 +120,54 @@ def _child_text(el: ET.Element, name: str) -> str:
     return ""
 
 
+IMG_EXT_RE = re.compile(r"\.(?:jpe?g|png|webp|gif|avif)(?:[?#]|$)", re.IGNORECASE)
+BAD_IMG_RE = re.compile(
+    r"(pixel|tracker|beacon|doubleclick|google-analytics|googletagmanager|feedburner|feedproxy|"
+    r"scorecardresearch|quantserve|1x1|spacer|blank\.gif|gravatar|"
+    # Sites qui refusent que leurs images s'affichent ailleurs que chez eux :
+    r"nintendolife\.com|dealabs\.com|videogameschronicle\.com)",
+    re.IGNORECASE,
+)
+
+
+def _clean_image_url(url: str) -> str:
+    url = (url or "").strip()
+    if url.startswith("//"):
+        url = "https:" + url
+    if not url.startswith(("http://", "https://")) or BAD_IMG_RE.search(url):
+        return ""
+    return url
+
+
+def extract_image(el: ET.Element, raw_html: str) -> str:
+    """Cherche une image d'illustration : balises média du flux, puis <img> du texte."""
+    for child in el.iter():
+        name = _local(child.tag)
+        if name not in ("enclosure", "content", "thumbnail", "image", "link"):
+            continue
+        url = child.get("url") or child.get("href") or ""
+        if not url:
+            continue
+        typ = (child.get("type") or "").lower()
+        medium = (child.get("medium") or "").lower()
+        if name == "link" and child.get("rel") != "enclosure":
+            continue
+        if (
+            typ.startswith("image/")
+            or medium == "image"
+            or name in ("thumbnail", "image")
+            or IMG_EXT_RE.search(url)
+        ):
+            cleaned = _clean_image_url(url)
+            if cleaned:
+                return cleaned
+    if raw_html:
+        m = re.search(r"<img[^>]+?(?:data-src|src)=[\"']([^\"']+)[\"']", raw_html, re.IGNORECASE)
+        if m:
+            return _clean_image_url(html.unescape(m.group(1)))
+    return ""
+
+
 def parse_feed(raw: bytes) -> list[dict]:
     raw = raw.lstrip(b"\xef\xbb\xbf").strip()
     root = ET.fromstring(raw)
@@ -132,10 +180,12 @@ def parse_feed(raw: bytes) -> list[dict]:
                 guid = _child_text(el, "guid")
                 if guid.startswith("http"):
                     link = guid
+            desc_raw = _child_text(el, "description") or _child_text(el, "encoded") or _child_text(el, "summary")
             entries.append({
                 "title": _child_text(el, "title"),
                 "link": link,
-                "desc": _child_text(el, "description") or _child_text(el, "encoded") or _child_text(el, "summary"),
+                "desc": desc_raw,
+                "image": extract_image(el, desc_raw),
                 "date": _child_text(el, "pubDate") or _child_text(el, "date") or _child_text(el, "published") or _child_text(el, "updated"),
             })
         elif name == "entry":
@@ -147,10 +197,12 @@ def parse_feed(raw: bytes) -> list[dict]:
                         break
                     if not link:
                         link = l.get("href", "")
+            desc_raw = _child_text(el, "summary") or _child_text(el, "content")
             entries.append({
                 "title": _child_text(el, "title"),
                 "link": link,
-                "desc": _child_text(el, "summary") or _child_text(el, "content"),
+                "desc": desc_raw,
+                "image": extract_image(el, desc_raw),
                 "date": _child_text(el, "published") or _child_text(el, "updated"),
             })
     return entries
@@ -302,6 +354,7 @@ def collect_items(now: datetime) -> tuple[list[dict], int, int]:
                     "category": category,
                     "lang": feed.get("lang", "fr"),
                     "price": price,
+                    "image": entry.get("image", ""),
                 })
                 kept += 1
                 if kept >= per_feed_cap:
@@ -380,11 +433,18 @@ class Picker:
         return picked
 
 
+def with_image(it: dict) -> datetime:
+    """Petit bonus de fraîcheur pour les articles qui ont une image."""
+    return (it["published"] or EPOCH) + (timedelta(hours=8) if it.get("image") else timedelta())
+
+
 def build_sections(items: list[dict], now: datetime) -> dict | None:
     picker = Picker(items, now)
 
     def hero_score(it: dict) -> int:
-        return 2 if STRONG_NINTENDO_RE.search(fold(it["title"])) else 1
+        score = 2 if STRONG_NINTENDO_RE.search(fold(it["title"])) else 1
+        # Une image aide à faire une belle une : léger bonus.
+        return score + (1 if it.get("image") else 0)
 
     hero_list = (
         picker.take("nintendo", 1, per_source=1, fresh_hours=40, need_summary=True, prefer=hero_score)
@@ -398,18 +458,18 @@ def build_sections(items: list[dict], now: datetime) -> dict | None:
     hero_source = (hero["source"],)
 
     secondary = (
-        picker.take("nintendo", 1, per_source=1, fresh_hours=40, avoid_sources=hero_source)
-        + picker.take("jeux", 1, per_source=1, fresh_hours=40, avoid_sources=hero_source)
+        picker.take("nintendo", 1, per_source=1, fresh_hours=40, avoid_sources=hero_source, prefer=with_image)
+        + picker.take("jeux", 1, per_source=1, fresh_hours=40, avoid_sources=hero_source, prefer=with_image)
     )[:2]
 
     return {
         "hero": hero,
         "secondary": secondary,
-        "nintendo": picker.take("nintendo", 8, per_source=2),
-        "jeux": picker.take("jeux", 8, per_source=2),
-        "tech": picker.take("tech", 6, per_source=2, fresh_hours=48),
-        "bonsplans": picker.take("bonsplans", 7, per_source=3, fresh_hours=72),
-        "monde": picker.take("monde", 5, per_source=3, fresh_hours=48),
+        "nintendo": picker.take("nintendo", 8, per_source=2, prefer=with_image),
+        "jeux": picker.take("jeux", 8, per_source=2, prefer=with_image),
+        "tech": picker.take("tech", 6, per_source=2, fresh_hours=48, prefer=with_image),
+        "bonsplans": picker.take("bonsplans", 7, per_source=3, fresh_hours=72, prefer=with_image),
+        "monde": picker.take("monde", 5, per_source=3, fresh_hours=48, prefer=with_image),
     }
 
 
@@ -463,6 +523,8 @@ main{padding:0 18px}
 .hero .kicker{display:inline-block;background:var(--accent);color:#fff;font-size:.62rem;font-weight:800;letter-spacing:.16em;padding:4px 9px 3px;text-transform:uppercase}
 .hero h3{font-family:Georgia,"Times New Roman",Times,serif;font-size:clamp(1.5rem,6.5vw,2.05rem);font-weight:900;line-height:1.13;margin:11px 0 9px;letter-spacing:-.005em}
 .hero h3 a{text-decoration:none}
+.hero-media,.card-media{margin:0 0 10px;overflow:hidden;background:var(--paper-2)}
+.hero-media img,.card-media img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
 .hero .dek{font-family:Georgia,"Times New Roman",Times,serif;font-size:1.03rem;line-height:1.5;color:var(--soft);margin:0 0 9px}
 .meta{font-size:.64rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .meta b{color:var(--accent);font-weight:800}
@@ -477,6 +539,8 @@ main{padding:0 18px}
 .stories{list-style:none;margin:0;padding:0}
 .stories li{padding:11px 0 10px;border-bottom:1px solid var(--hair)}
 .stories li:last-child{border-bottom:none;padding-bottom:2px}
+.stories li.with-img{display:grid;grid-template-columns:minmax(0,1fr) 86px;gap:12px;align-items:start}
+.stories .thumb{display:block;width:86px;height:86px;object-fit:cover;background:var(--paper-2)}
 .stories .t{font-family:Georgia,"Times New Roman",Times,serif;font-size:1.04rem;font-weight:700;line-height:1.27;margin:0 0 4px}
 .stories .t a{text-decoration:none}
 .stories .t a:active{color:var(--accent)}
@@ -528,15 +592,35 @@ def render_meta(item: dict, now: datetime) -> str:
     return f'<div class="meta"><b>{esc(item["source"])}</b>{dot}{esc(when)}</div>'
 
 
+def img_attrs(src: str, eager: bool = False) -> str:
+    loading = "eager" if eager else "lazy"
+    return (
+        f'src="{esc(src)}" alt="" loading="{loading}" decoding="async" '
+        'referrerpolicy="no-referrer"'
+    )
+
+
 def render_stories(items: list[dict], now: datetime, show_price: bool = False) -> str:
     rows = []
     for it in items:
         price = f'<span class="price">{esc(it["price"])}</span>' if show_price and it.get("price") else ""
         summary = f'<p>{esc(it["summary"])}</p>' if it["summary"] else ""
+        image = it.get("image") or ""
+        thumb = ""
+        li_cls = ""
+        if image:
+            thumb = (
+                f'<img class="thumb" {img_attrs(image)} '
+                'onerror="this.closest(\'li\').classList.remove(\'with-img\');this.remove()">'
+            )
+            li_cls = ' class="with-img"'
         rows.append(
-            "<li>"
+            f"<li{li_cls}>"
+            '<div class="body">'
             f'<h3 class="t"><a href="{esc(it["link"])}" target="_blank" rel="noopener">{price}{esc(it["title"])}</a></h3>'
             f"{summary}{render_meta(it, now)}"
+            "</div>"
+            f"{thumb}"
             "</li>"
         )
     return '<ul class="stories">' + "".join(rows) + "</ul>"
@@ -544,11 +628,18 @@ def render_stories(items: list[dict], now: datetime, show_price: bool = False) -
 
 def render_hero(item: dict, now: datetime) -> str:
     dek = f'<p class="dek">{esc(item["summary"])}</p>' if item["summary"] else ""
+    media = ""
+    if item.get("image"):
+        media = (
+            '<figure class="hero-media">'
+            f'<img {img_attrs(item["image"], eager=True)} onerror="this.parentNode.remove()">'
+            "</figure>"
+        )
     return (
         '<article class="hero">'
         '<span class="kicker">À la une</span>'
         f'<h3><a href="{esc(item["link"])}" target="_blank" rel="noopener">{esc(item["title"])}</a></h3>'
-        f"{dek}{render_meta(item, now)}"
+        f"{media}{dek}{render_meta(item, now)}"
         "</article>"
     )
 
@@ -559,8 +650,16 @@ def render_secondary(items: list[dict], now: datetime) -> str:
     cards = []
     for it in items:
         summary = f'<p>{esc(it["summary"])}</p>' if it["summary"] else ""
+        media = ""
+        if it.get("image"):
+            media = (
+                '<figure class="card-media">'
+                f'<img {img_attrs(it["image"])} onerror="this.parentNode.remove()">'
+                "</figure>"
+            )
         cards.append(
             "<article>"
+            f"{media}"
             f'<h4><a href="{esc(it["link"])}" target="_blank" rel="noopener">{esc(it["title"])}</a></h4>'
             f"{summary}{render_meta(it, now)}"
             "</article>"
@@ -725,7 +824,7 @@ def pick_dossier(dossiers: list[dict], today: date) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Traduction des résumés (les titres restent dans leur langue d'origine)
+# Traduction en français des titres et des résumés des sources étrangères
 # ---------------------------------------------------------------------------
 
 TRANSLATION_CACHE_PATH = ROOT / "data" / "translations_cache.json"
@@ -794,38 +893,46 @@ def translate_text(text: str, target: str) -> str:
 
 
 def translate_sections(sections: dict) -> tuple[int, int]:
-    """Traduit les résumés des articles qui ne sont pas déjà dans la langue cible.
+    """Traduit les titres et les résumés des articles qui ne sont pas déjà dans la langue cible.
 
-    Les titres ne sont jamais modifiés : ils restent dans leur langue d'origine.
-    Réglage : `translate_summaries_to` dans config.json ("" pour désactiver).
+    Réglages dans config.json : `translate_titles_to` et `translate_summaries_to`
+    ("fr" pour traduire en français, "" pour laisser la langue d'origine).
     """
-    target = (CONFIG.get("translate_summaries_to") or "").strip().lower()
-    if not target:
+    target_title = (CONFIG.get("translate_titles_to") or "").strip().lower()
+    target_summary = (CONFIG.get("translate_summaries_to") or "").strip().lower()
+    if not target_title and not target_summary:
         return 0, 0
     cache = load_translation_cache()
     keys = ("secondary", "nintendo", "jeux", "tech", "bonsplans", "monde")
     all_items = [sections["hero"]] + [it for key in keys for it in sections[key]]
-    todo = [it for it in all_items if it.get("summary") and it.get("lang") != target]
-    if not todo:
+    jobs: list[tuple[dict, str, str, str]] = []
+    for it in all_items:
+        lang = it.get("lang", "fr")
+        if target_title and it.get("title") and lang != target_title:
+            jobs.append((it, "title", it["title"], target_title))
+        if target_summary and it.get("summary") and lang != target_summary:
+            jobs.append((it, "summary", it["summary"], target_summary))
+    if not jobs:
         return 0, 0
 
-    def work(item: dict) -> tuple[dict, str]:
-        key = cache_key(item["summary"])
+    def work(job: tuple[dict, str, str, str]) -> tuple[tuple[dict, str, str, str], str]:
+        item, _field, text, target = job
+        key = cache_key(f"{target}|{text}")
         if key in cache:
-            return item, cache[key]
-        out = translate_text(item["summary"], target)
+            return job, cache[key]
+        out = translate_text(text, target)
         if out:
             cache[key] = out
-        return item, out
+        return job, out
 
     done = 0
     with cf.ThreadPoolExecutor(max_workers=4) as ex:
-        for item, translated in ex.map(work, todo):
+        for (item, field, _text, _target), translated in ex.map(work, jobs):
             if translated:
-                item["summary"] = translated
+                item[field] = translated
                 done += 1
     save_translation_cache(cache)
-    return done, len(todo)
+    return done, len(jobs)
 
 
 # ---------------------------------------------------------------------------
@@ -918,7 +1025,7 @@ def main() -> int:
 
     nb_translated, nb_to_translate = translate_sections(sections)
     if nb_to_translate:
-        print(f"Résumés traduits en français : {nb_translated}/{nb_to_translate}")
+        print(f"Titres et résumés traduits en français : {nb_translated}/{nb_to_translate}")
 
     dossiers = load_dossiers()
     dossier = pick_dossier(dossiers, today)
